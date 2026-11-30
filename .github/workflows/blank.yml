@@ -1,0 +1,100 @@
+name: Builds itch.io Windows and macOS + dedicated servers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install test dependencies
+        run: python -m pip install "websockets>=14,<16"
+      - name: Check Python syntax
+        run: python -m py_compile tranchees_1418.py network_client.py network_server.py battle_engine.py battle_protocol.py test_battle_engine_phase5.py test_battle_protocol.py test_multiplayer_phase4.py test_multiplayer_phase5.py test_multiplayer_phase6.py
+      - name: Test battle engine and protocol
+        run: python -m unittest -v test_battle_engine_phase5.py test_battle_protocol.py
+      - name: Test lobby and server simulation
+        run: python test_multiplayer_phase5.py
+      - name: Test two-player battle controls and snapshots
+        run: python test_multiplayer_phase6.py
+
+  build-windows:
+    needs: validate-source
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install build dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Build Windows game and server
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Tranchees14-18 --collect-all pygame --collect-all websockets tranchees_1418.py
+          python -m PyInstaller --noconfirm --clean --onefile --console --name Tranchees14-18-Serveur --collect-all websockets network_server.py
+      - name: Package for itch.io
+        shell: pwsh
+        run: Compress-Archive -Path dist/Tranchees14-18.exe,dist/Tranchees14-18-Serveur.exe,server_config.json,Lancer_Serveur_Windows.bat -DestinationPath Tranchees14-18-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tranchees14-18-Windows
+          path: Tranchees14-18-Windows.zip
+          if-no-files-found: error
+
+  build-macos:
+    needs: validate-source
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install build dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Build macOS game and server
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --name Tranchees14-18 --collect-all pygame --collect-all websockets tranchees_1418.py
+          python -m PyInstaller --noconfirm --clean --onefile --console --name Tranchees14-18-Serveur --collect-all websockets network_server.py
+      - name: Package for itch.io
+        run: |
+          mkdir -p package
+          cp -R dist/Tranchees14-18.app package/
+          cp dist/Tranchees14-18-Serveur package/
+          cp server_config.json Lancer_Serveur_Mac.command package/
+          chmod +x package/Lancer_Serveur_Mac.command package/Tranchees14-18-Serveur
+          ditto -c -k --sequesterRsrc package Tranchees14-18-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tranchees14-18-macOS
+          path: Tranchees14-18-macOS.zip
+          if-no-files-found: error
+
+  build-linux-server:
+    needs: validate-source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install server build dependencies
+        run: python -m pip install "pyinstaller>=6.0" "websockets>=14,<16"
+      - name: Build Linux dedicated server
+        run: python -m PyInstaller --noconfirm --clean --onefile --console --name Tranchees14-18-Serveur --collect-all websockets network_server.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tranchees14-18-Linux-Server
+          path: dist/Tranchees14-18-Serveur
+          if-no-files-found: error
